@@ -351,6 +351,7 @@
         <div class="tp-title">${esc(e.name)}</div>
         ${e.def ? `<div class="tp-def">${richText(e.def)}</div>` : ''}
         ${comparisonHTML(e, 2)}
+        ${!e.synthetic && window.__related ? window.__related.cardHTML(e.name) : ''}
       </div>
       <div class="tp-foot">
         ${e.synthetic || !document.getElementById('glossary') ? '<span></span>' : '<button type="button" data-act="glossary">Open in glossary →</button>'}

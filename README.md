@@ -55,3 +55,17 @@ Every topic is automatically split into one page per `h2` heading. A dot pager (
 - **Comparisons (optional, per site).** Define `const glossaryComparisons = [...]` in `glossary-data.js` and the table appears in both views. The schema is in the header of `terms.js`. A comparison term that isn't in the glossary still works, using its entry in `defs`. `aliases` adds extra words that should find a side, e.g. "isotropic" for "Isotropy".
 
 Debug from the console with `__terms.findEntry('σ_y')` or `__terms.entries`.
+
+## Related in other modules
+
+`js/related.js` also loads itself from `engine.js`. It links each module site to the others through the concepts they share:
+
+- **Topic box.** A collapsed "Related in other modules" box at the end of each topic lists the shared concepts in that topic. Each link opens the heading where another module explains it.
+- **Glossary.** Shared terms get an "Also in" line with the same links.
+- **Term cards.** The hover card from `terms.js` shows the same "Also in" line.
+
+The data is `related.json` on the hub site (`ayquresh23.github.io/related.json`). The hub's GitHub Action rebuilds it every morning from all the module repos with `tools/build.js`, so new content links up by itself. Concepts are matched across modules by name and alias. Names that mean different things in different modules are kept apart in `tools/build.js` (`SKIP`, `LOCAL_ACRONYMS`, and the `SYN` merge list). Set `related: false` in `SITE_CONFIG` to turn it off for one site.
+
+## tools/
+
+`tools/build.js` is the one converter for both outputs: the Obsidian vault (private repo `matscieng-brain`, synced nightly) and `related.json`. It needs the module repos cloned side by side in `SRC`. When a new module site is added, add it to `MODULES` at the top.

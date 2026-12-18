@@ -1,0 +1,9 @@
+{
+  "name": "matscieng-site-tools",
+  "private": true,
+  "description": "Converter shared by the study sites and the Obsidian vault: builds the vault notes, and related.json (concepts shared between modules) for related.js.",
+  "dependencies": {
+    "turndown": "^7.2.0",
+    "turndown-plugin-gfm": "^1.0.2"
+  }
+}

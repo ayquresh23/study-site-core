@@ -19,10 +19,13 @@
   // terms.js (term previews + expandable glossary) lives next to this file and loads itself in
   const SELF = document.currentScript && document.currentScript.src;
   if (SELF) {
-    const t = document.createElement('script');
-    t.src = SELF.replace(/engine(\.min)?\.js(\?.*)?$/, 'terms.js$2');
-    t.defer = true;
-    document.head.appendChild(t);
+    // related.js (links to other modules through shared concepts) loads the same way
+    ['terms.js', 'related.js'].forEach(f => {
+      const t = document.createElement('script');
+      t.src = SELF.replace(/engine(\.min)?\.js(\?.*)?$/, f + '$2');
+      t.async = false;   // keep order: terms.js first
+      document.head.appendChild(t);
+    });
   }
 
   const CFG = window.SITE_CONFIG || {};
