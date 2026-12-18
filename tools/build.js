@@ -440,7 +440,7 @@ for (const m of MODULES) {
   nodes.push({ id: 'g-topics', type: 'group', label: `${m.code} topics, in lecture order`, x: -30, y: -60, width: gw + 60, height: y + 50, color: m.color });
   const rev = [`[[${m.mapNote}|Module map]]`, `[[${m.code} Formulas|Formula sheet]]`, `[[${m.code} Exam Traps|Exam traps]]`, m.extraNote ? `[[${m.extraNote}|Revision extras]]` : null]
     .filter(l => l && fs.existsSync(path.join(OUT, m.folder, l.slice(2, l.indexOf('|')) + '.md')));
-  nodes.push({ id: 'rev', type: 'text', text: `**Revision**\n${rev.map(l => '- ' + l).join('\n')}\n\n[[MatSciEng Map.canvas|All modules]]`, x: gw + 80, y: 0, width: 260, height: 70 + rev.length * 30 + 50, color: '6' });
+  nodes.push({ id: 'rev', type: 'text', text: `**Revision**\n${rev.map(l => '- ' + l).join('\n')}\n\n[[MatSciEng Map.canvas|All modules]]`, x: gw + 80, y: 0, width: 260, height: 110 + rev.length * 32 + 40, color: '6' });
   nodes.push({ id: 'key', type: 'text', text: '"Builds on" names the earlier topics whose ideas this one uses. "Uses" names topics in other modules it relies on.', x: 0, y: y + 30, width: gw, height: 80 });
   fs.writeFileSync(path.join(OUT, m.folder, `${m.code} Topic Map.canvas`), canvasJSON({ nodes, edges: [] }));
   stats.moduleCanvases++;
