@@ -400,61 +400,44 @@ MODULES.forEach(m => m.topics.forEach(t => topicInfo.set(t.note, { m, t })));
 const shortLabel = names => names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '');
 stats.moduleCanvases = 0; stats.buildsOn = 0;
 for (const m of MODULES) {
-  const nodes = [], edges = [];
-  const TW = 440, TH = 220, COLS = 4, DX = 560, DY = 330;
-  const pos = t => ({ x: ((t.idx - 1) % COLS) * DX, y: Math.floor((t.idx - 1) / COLS) * DY });
-  const rowsN = Math.ceil(m.topics.length / COLS);
-  nodes.push({ id: 'g-topics', type: 'group', label: `${m.code} topics, in lecture order`, x: -40, y: -80, width: (COLS - 1) * DX + TW + 80, height: (rowsN - 1) * DY + TH + 120, color: m.color });
-  for (const t of m.topics) nodes.push({ id: `t${t.idx}`, type: 'file', file: `${m.folder}/Topics/${t.note}.md`, ...pos(t), width: TW, height: TH });
-  // within-module dependencies: later topic uses concepts defined in an earlier one
-  const deps = [];
+  // clean grid of topic cards in lecture order; links inside the cards instead of lines between them
+  const nodes = [];
+  const COLS = 3, W = 400, GX = 40, GY = 30;
+  const deps = new Map(), ext = new Map();
   for (const t of m.topics) {
-    const used = topicConcepts.get(t.note) || new Set();
-    const counts = new Map();
-    for (const c of used) for (const dn of defTopic.get(c) || []) {
+    const earlier = new Map(), other = new Map();
+    for (const c of topicConcepts.get(t.note) || []) for (const dn of defTopic.get(c) || []) {
       const d = topicInfo.get(dn);
-      if (!d || d.m !== m || d.t.idx >= t.idx) continue;
-      if (!counts.has(d.t.idx)) counts.set(d.t.idx, []);
-      counts.get(d.t.idx).push(c.name);
+      if (!d) continue;
+      const bag = d.m === m ? (d.t.idx < t.idx ? earlier : null) : other;
+      if (bag) bag.set(dn, (bag.get(dn) || 0) + 1);
     }
-    for (const [from, names] of counts) deps.push({ from, to: t.idx, names });
+    deps.set(t, [...earlier.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([dn]) => topicInfo.get(dn).t).sort((a, b) => a.idx - b.idx));
+    ext.set(t, [...other.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([dn]) => topicInfo.get(dn)));
+    stats.buildsOn += ext.get(t).length;
   }
-  const seq = new Set(m.topics.slice(1).map(t => `${t.idx - 1}>${t.idx}`));
-  for (const d of deps) {
-    const isSeq = seq.has(`${d.from}>${d.to}`);
-    if (!isSeq && d.names.length < 2) continue;
-    if (isSeq) seq.delete(`${d.from}>${d.to}`);
-    edges.push({ id: `d${d.from}-${d.to}`, fromNode: `t${d.from}`, toNode: `t${d.to}`, label: shortLabel(d.names), color: isSeq ? undefined : '5' });
-  }
-  for (const k of seq) { const [a, b] = k.split('>'); edges.push({ id: `s${a}-${b}`, fromNode: `t${a}`, toNode: `t${b}` }); }
-  // builds on other modules
-  const ext = new Map();
-  for (const t of m.topics) for (const c of topicConcepts.get(t.note) || []) for (const dn of defTopic.get(c) || []) {
-    const d = topicInfo.get(dn);
-    if (!d || d.m === m) continue;
-    if (!ext.has(dn)) ext.set(dn, new Map());
-    const tm = ext.get(dn);
-    if (!tm.has(t.idx)) tm.set(t.idx, []);
-    tm.get(t.idx).push(c.name);
-  }
-  const extTop = [...ext.entries()].map(([dn, tm]) => ({ dn, tm, n: [...tm.values()].reduce((a, v) => a + v.length, 0) })).sort((a, b) => b.n - a.n).slice(0, 6);
-  if (extTop.length) {
-    const gx = -40 - 620, gy = -80;
-    nodes.push({ id: 'g-ext', type: 'group', label: 'Builds on other modules', x: gx, y: gy, width: 520, height: 60 + extTop.length * 200, color: '4' });
-    extTop.forEach((e, i) => {
-      const id = `x${i}`;
-      nodes.push({ id, type: 'file', file: `${topicInfo.get(e.dn).m.folder}/Topics/${e.dn}.md`, x: gx + 40, y: gy + 50 + i * 200, width: 440, height: 160 });
-      const [bestIdx, names] = [...e.tm.entries()].sort((a, b) => b[1].length - a[1].length)[0];
-      edges.push({ id: `xe${i}`, fromNode: id, fromSide: 'right', toNode: `t${bestIdx}`, toSide: 'left', color: '4', label: shortLabel(names) });
-      stats.buildsOn++;
-    });
-  }
-  // revision column on the right
-  const rx = (COLS - 1) * DX + TW + 140, files = [`${m.folder}/${m.mapNote}.md`, `${m.folder}/${m.code} Formulas.md`, `${m.folder}/${m.code} Exam Traps.md`, m.extraNote ? `${m.folder}/${m.extraNote}.md` : null].filter(f => f && fs.existsSync(path.join(OUT, f)));
-  nodes.push({ id: 'g-rev', type: 'group', label: 'Map and revision', x: rx - 40, y: -80, width: 520, height: 60 + files.length * 200, color: '6' });
-  files.forEach((f, i) => nodes.push({ id: `r${i}`, type: 'file', file: f, x: rx, y: -30 + i * 200, width: 440, height: 160 }));
-  nodes.push({ id: 'key', type: 'text', text: '**Key**\n- Grey arrows: lecture order\n- Purple arrows: a later topic uses ideas from an earlier one (labels name them)\n- Teal arrows: ideas this module borrows from other modules', x: -40, y: (rowsN - 1) * DY + TH + 80, width: 520, height: 170 });
-  fs.writeFileSync(path.join(OUT, m.folder, `${m.code} Topic Map.canvas`), JSON.stringify({ nodes, edges: edges.map(e => JSON.parse(JSON.stringify(e))) }, null, 1));
+  const cards = m.topics.map(t => {
+    const lines = [`**[[${t.note}|T${t.idx} ${t.title.replace(/[\[\]|]/g, '')}]]**`];
+    if (deps.get(t).length) lines.push(`Builds on ${deps.get(t).map(d => `[[${d.note}|T${d.idx}]]`).join(', ')}`);
+    if (ext.get(t).length) lines.push(`Uses ${ext.get(t).map(d => `[[${d.t.note}|${d.m.code} T${d.t.idx}]]`).join(', ')}`);
+    const h = 30 + lines.length * 28 + (t.title.length > 38 ? 26 : 0);
+    return { t, text: lines.join('\n'), h };
+  });
+  const rows = [];
+  for (let i = 0; i < cards.length; i += COLS) rows.push(cards.slice(i, i + COLS));
+  let y = 0;
+  rows.forEach(r => {
+    const rh = Math.max(...r.map(c => c.h));
+    r.forEach((c, j) => nodes.push({ id: `t${c.t.idx}`, type: 'text', text: c.text, x: j * (W + GX), y, width: W, height: rh }));
+    y += rh + GY;
+  });
+  const gw = COLS * W + (COLS - 1) * GX;
+  nodes.push({ id: 'g-topics', type: 'group', label: `${m.code} topics, in lecture order`, x: -30, y: -60, width: gw + 60, height: y + 50, color: m.color });
+  const rev = [`[[${m.mapNote}|Module map]]`, `[[${m.code} Formulas|Formula sheet]]`, `[[${m.code} Exam Traps|Exam traps]]`, m.extraNote ? `[[${m.extraNote}|Revision extras]]` : null]
+    .filter(l => l && fs.existsSync(path.join(OUT, m.folder, l.slice(2, l.indexOf('|')) + '.md')));
+  nodes.push({ id: 'rev', type: 'text', text: `**Revision**\n${rev.map(l => '- ' + l).join('\n')}\n\n[[MatSciEng Map.canvas|All modules]]`, x: gw + 80, y: 0, width: 260, height: 70 + rev.length * 30 + 50, color: '6' });
+  nodes.push({ id: 'key', type: 'text', text: '"Builds on" names the earlier topics whose ideas this one uses. "Uses" names topics in other modules it relies on.', x: 0, y: y + 30, width: gw, height: 80 });
+  fs.writeFileSync(path.join(OUT, m.folder, `${m.code} Topic Map.canvas`), JSON.stringify({ nodes, edges: [] }, null, 1));
   stats.moduleCanvases++;
 }
 
@@ -468,43 +451,58 @@ write('Home.md', frontmatter({ tags: ['type/home'] }) +
   `## How this vault works\n\n- **Modules** hold one note per topic, plus a map, formula sheet and exam-trap self-test for each module.\n- **Concepts** has one note per glossary term, linked from every topic that mentions it. Add your own notes under "My notes".\n- **Attachments** holds diagrams.\n- Open the graph (Cmd+G) to see it all connected. Colours are by module; grey dots are concepts.\n`);
 
 // ---------- canvas overview ----------
-const nodes = [], edges = [];
-let gx = 0;
-const W = 420, H = 90, GAP = 30;
-nodes.push({ id: 'home', type: 'file', file: 'Home.md', x: (MODULES.length * (W + 120)) / 2 - 300, y: -520, width: 600, height: 300, color: '6' });
-MODULES.forEach((m, mi) => {
-  const x = gx, top = 0;
-  const rows = m.topics.length + 1;
-  const gh = 140 + rows * (H + GAP);
-  nodes.push({ id: `g-${m.slug}`, type: 'group', label: `${m.code} ${m.name}`, x: x - 20, y: top - 60, width: W + 40, height: gh, color: m.color });
-  nodes.push({ id: `map-${m.slug}`, type: 'file', file: `${m.folder}/${m.mapNote}.md`, x, y: top, width: W, height: H });
-  edges.push({ id: `e-home-${m.slug}`, fromNode: 'home', fromSide: 'bottom', toNode: `map-${m.slug}`, toSide: 'top' });
-  m.topics.forEach((t, ti) => {
-    const id = `t-${m.slug}-${t.idx}`;
-    nodes.push({ id, type: 'file', file: `${m.folder}/Topics/${t.note}.md`, x, y: top + (ti + 1) * (H + GAP) + 20, width: W, height: H });
-    edges.push({ id: `e-${id}`, fromNode: ti === 0 ? `map-${m.slug}` : `t-${m.slug}-${t.idx - 1}`, fromSide: 'bottom', toNode: id, toSide: 'top' });
-  });
-  gx += W + 120;
-});
-// cross-module edges between topics that share concepts
+// One clean column per module, one small card per topic. No lines across the page:
+// each card names the topics in other modules it shares the most with, as links.
 const topicIndex = new Map();
 MODULES.forEach(m => m.topics.forEach(t => topicIndex.set(t.note, { m, t })));
-const pairs = new Map();
-for (const c of cross) {
-  const ts = [...new Set(c.entries.map(e => e.topicNote))].filter(n => topicIndex.has(n));
-  for (let i = 0; i < ts.length; i++) for (let j = i + 1; j < ts.length; j++) {
-    const a = topicIndex.get(ts[i]), b = topicIndex.get(ts[j]);
-    if (a.m === b.m) continue;
-    const k = [ts[i], ts[j]].sort().join('||');
-    if (!pairs.has(k)) pairs.set(k, []);
-    pairs.get(k).push(c.name);
+const conceptsIn = t => {
+  const s = new Set(topicConcepts.get(t.note) || []);
+  for (const c of concepts.values()) if (c.entries.some(e => e.topicNote === t.note)) s.add(c);
+  return s;
+};
+const tset = new Map(); MODULES.forEach(m => m.topics.forEach(t => tset.set(t.note, conceptsIn(t))));
+const df = new Map(); for (const set of tset.values()) for (const c of set) df.set(c, (df.get(c) || 0) + 1);
+const sharesOf = (m, t) => {
+  const mine = tset.get(t.note), out = [];
+  for (const o of MODULES) if (o !== m) for (const u of o.topics) {
+    // rarer shared concepts count for more, so topics that mention everything don't win every time
+    let n = 0, w = 0; for (const c of tset.get(u.note)) if (mine.has(c)) { n++; w += 1 / df.get(c); }
+    if (n >= 2) out.push({ o, u, n, w });
   }
-}
-let ei = 0;
-for (const [k, names] of [...pairs.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 25)) {
-  const [a, b] = k.split('||').map(n => topicIndex.get(n));
-  edges.push({ id: `x${ei++}`, fromNode: `t-${a.m.slug}-${a.t.idx}`, toNode: `t-${b.m.slug}-${b.t.idx}`, color: '4', label: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') });
-}
+  return out.sort((x, y) => y.w - x.w).slice(0, 3);
+};
+const nodes = [], edges = [];
+const W = 360, GAPX = 50, GAPY = 16, YEAR_GAP = 140;
+const cardH = lines => 26 + lines * 28;
+let gx = 0, prevYear = MODULES[0].year, ei = 0;
+const colTop = 140;
+nodes.push({ id: 'title', type: 'text', x: 0, y: -40, width: 900, height: 130,
+  text: `# MatSciEng Map\nEvery module, topic by topic. Click a title to open it. Topics that share ideas with another module say so underneath. [[Home]]` });
+MODULES.forEach(m => {
+  if (m.year !== prevYear) { gx += YEAR_GAP; prevYear = m.year; }
+  const x = gx;
+  let y = colTop + 20;
+  const kids = [];
+  const links = [`[[${m.mapNote}|Module map]]`, `[[${m.code} Topic Map.canvas|Topic map]]`,
+    fs.existsSync(path.join(OUT, m.folder, `${m.code} Formulas.md`)) ? `[[${m.code} Formulas|Formulas]]` : null,
+    fs.existsSync(path.join(OUT, m.folder, `${m.code} Exam Traps.md`)) ? `[[${m.code} Exam Traps|Traps]]` : null].filter(Boolean);
+  const head = `**${m.name}**\n${links.join(' · ')}`;
+  const hh = cardH(2) + (m.name.length > 32 ? 26 : 0);
+  kids.push({ id: `map-${m.slug}`, type: 'text', text: head, x, y, width: W, height: hh });
+  y += hh + GAPY * 2;
+  for (const t of m.topics) {
+    const sh = sharesOf(m, t);
+    const title = `**[[${t.note}|T${t.idx} ${t.title.replace(/[\[\]|]/g, '')}]]**`;
+    const extra = sh.length ? `\nShares with ${sh.map(x => `[[${x.u.note}|${x.o.code} T${x.u.idx}]]`).join(', ')}` : '';
+    const h = cardH(sh.length ? 2.2 : 1) + (t.title.length > 34 ? 26 : 0);
+    kids.push({ id: `t-${m.slug}-${t.idx}`, type: 'text', text: title + extra, x, y, width: W, height: Math.round(h) });
+    if (sh.length) ei++;
+    y += Math.round(h) + GAPY;
+  }
+  nodes.push({ id: `g-${m.slug}`, type: 'group', label: `${m.code} · Year ${m.year}`, x: x - 20, y: colTop - 30, width: W + 40, height: y - colTop + 40, color: m.color });
+  nodes.push(...kids);
+  gx += W + 40 + GAPX;
+});
 fs.writeFileSync(path.join(OUT, 'MatSciEng Map.canvas'), JSON.stringify({ nodes, edges }, null, 1));
 stats.crossLinks = ei;
 stats.crossConcepts = cross.length;
