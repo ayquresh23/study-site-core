@@ -392,6 +392,11 @@ for (const c of concepts.values()) {
     `# ${c.name}\n\n${defs}\n\n${appears.length ? '## Mentioned in\n\n' + appears.join('\n') + '\n' : ''}\n## My notes\n\n`);
 }
 
+// canvases are written exactly as Obsidian saves them (tabs, one node per line), so opening one is not a change
+const canvasJSON = ({ nodes, edges }) => {
+  const list = a => a.length ? '\n' + a.map(x => '\t\t' + JSON.stringify(x)).join(',\n') + '\n\t' : '';
+  return `{\n\t"nodes":[${list(nodes)}],\n\t"edges":[${list(edges)}]\n}`;
+};
 // ---------- per-module topic maps (canvas) ----------
 const defTopic = new Map(); // concept -> Set(topicNote) where it is defined
 for (const c of concepts.values()) defTopic.set(c, new Set(c.entries.map(e => e.topicNote)));
@@ -437,7 +442,7 @@ for (const m of MODULES) {
     .filter(l => l && fs.existsSync(path.join(OUT, m.folder, l.slice(2, l.indexOf('|')) + '.md')));
   nodes.push({ id: 'rev', type: 'text', text: `**Revision**\n${rev.map(l => '- ' + l).join('\n')}\n\n[[MatSciEng Map.canvas|All modules]]`, x: gw + 80, y: 0, width: 260, height: 70 + rev.length * 30 + 50, color: '6' });
   nodes.push({ id: 'key', type: 'text', text: '"Builds on" names the earlier topics whose ideas this one uses. "Uses" names topics in other modules it relies on.', x: 0, y: y + 30, width: gw, height: 80 });
-  fs.writeFileSync(path.join(OUT, m.folder, `${m.code} Topic Map.canvas`), JSON.stringify({ nodes, edges: [] }, null, 1));
+  fs.writeFileSync(path.join(OUT, m.folder, `${m.code} Topic Map.canvas`), canvasJSON({ nodes, edges: [] }));
   stats.moduleCanvases++;
 }
 
@@ -505,7 +510,7 @@ MODULES.forEach(m => {
   nodes.push(...kids);
   gx += W + 40 + GAPX;
 });
-fs.writeFileSync(path.join(OUT, 'MatSciEng Map.canvas'), JSON.stringify({ nodes, edges }, null, 1));
+fs.writeFileSync(path.join(OUT, 'MatSciEng Map.canvas'), canvasJSON({ nodes, edges }));
 stats.crossLinks = ei;
 stats.crossConcepts = cross.length;
 console.log(stats);
