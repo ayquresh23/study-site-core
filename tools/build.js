@@ -469,14 +469,16 @@ const sharesOf = (m, t) => {
     let n = 0, w = 0; for (const c of tset.get(u.note)) if (mine.has(c)) { n++; w += 1 / df.get(c); }
     if (n >= 2) out.push({ o, u, n, w });
   }
-  return out.sort((x, y) => y.w - x.w).slice(0, 3);
+  return out.sort((x, y) => y.w - x.w).slice(0, 2);
 };
 const nodes = [], edges = [];
-const W = 360, GAPX = 50, GAPY = 16, YEAR_GAP = 140;
+const W = 380, GAPX = 50, GAPY = 16, YEAR_GAP = 140;
 const cardH = lines => 26 + lines * 28;
+// rough wrap: visible characters per line at the canvas's default text size
+const linesOf = txt => txt.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.replace(/\[\[[^|\]]*\|/g, '').replace(/[\[\]*]/g, '').length / 34)), 0);
 let gx = 0, prevYear = MODULES[0].year, ei = 0;
 const colTop = 140;
-nodes.push({ id: 'title', type: 'text', x: 0, y: -40, width: 900, height: 130,
+nodes.push({ id: 'title', type: 'text', x: 0, y: -150, width: 900, height: 130,
   text: `# MatSciEng Map\nEvery module, topic by topic. Click a title to open it. Topics that share ideas with another module say so underneath. [[Home]]` });
 MODULES.forEach(m => {
   if (m.year !== prevYear) { gx += YEAR_GAP; prevYear = m.year; }
@@ -487,14 +489,14 @@ MODULES.forEach(m => {
     fs.existsSync(path.join(OUT, m.folder, `${m.code} Formulas.md`)) ? `[[${m.code} Formulas|Formulas]]` : null,
     fs.existsSync(path.join(OUT, m.folder, `${m.code} Exam Traps.md`)) ? `[[${m.code} Exam Traps|Traps]]` : null].filter(Boolean);
   const head = `**${m.name}**\n${links.join(' · ')}`;
-  const hh = cardH(2) + (m.name.length > 32 ? 26 : 0);
+  const hh = cardH(linesOf(head));
   kids.push({ id: `map-${m.slug}`, type: 'text', text: head, x, y, width: W, height: hh });
   y += hh + GAPY * 2;
   for (const t of m.topics) {
     const sh = sharesOf(m, t);
     const title = `**[[${t.note}|T${t.idx} ${t.title.replace(/[\[\]|]/g, '')}]]**`;
     const extra = sh.length ? `\nShares with ${sh.map(x => `[[${x.u.note}|${x.o.code} T${x.u.idx}]]`).join(', ')}` : '';
-    const h = cardH(sh.length ? 2.2 : 1) + (t.title.length > 34 ? 26 : 0);
+    const h = cardH(linesOf(title + extra));
     kids.push({ id: `t-${m.slug}-${t.idx}`, type: 'text', text: title + extra, x, y, width: W, height: Math.round(h) });
     if (sh.length) ei++;
     y += Math.round(h) + GAPY;
