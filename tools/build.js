@@ -380,16 +380,103 @@ for (const { mod, C } of data) {
     `\n\n## Key concepts\n\n> [!abstract]- Show every ${mod.code} concept\n> \`\`\`dataview\n> LIST FROM "Concepts" WHERE contains(modules, "${mod.code}") SORT file.name\n> \`\`\`\n`);
 }
 
+// ---------- how concepts connect ----------
+// For each pair of concepts, the sentences in the topic notes and glossary definitions that name both.
+// The best one becomes the one-line reason for the link on the concept note.
+const plainText = v => String(v).replace(/<\/(td|th|li|p|div|h\d)>/gi, '. ').replace(/<br\s*\/?>/gi, '. ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').replace(/\s+([.,;:)])/g, '$1').trim();
+const stringsOf = (v, out = []) => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(x => stringsOf(x, out)); return out; };
+const sentencesOf = txt => plainText(txt).split(/(?<=[.!?])\s+(?=[A-Z(])/);
+const EXPLAINS = /\b(is|are|was|were|means|causes?|caused|increases?|reduces?|raises?|lowers?|leads?|gives?|depends?|occurs?|forms?|makes?|allows?|becomes?|acts?|controls?|needs?|happens?|prevents?|drives?|determines?|affects?|results?|produces?|requires?|can|will|because|so)\b/i;
+const cleanDef = x => x.length >= 25 && x.length <= 240 && !/[\\{}$]|\[\[|https?:/.test(x) && (x.match(/\d/g) || []).length <= 6;
+const cleanSentence = x => x.length >= 35 && x.length <= 240 && !/[\\{}$]|\[\[|https?:/.test(x) && /[a-z]/.test(x)
+  && EXPLAINS.test(x)                                   // says something, not a table row or label
+  && (x.match(/\d/g) || []).length <= 6                 // not a worked example full of numbers
+  && !/^(It|This|These|They|That|Those|Here|So|But|And)\b/.test(x)   // makes sense on its own
+  && !/\.\s*\./.test(x);
+const lowerTerms = matchers.map(m => m.t.toLowerCase());
+function conceptsInSentence(sent, modCode) {
+  const low = sent.toLowerCase(), found = new Set();
+  matchers.forEach((m, i) => {
+    if (found.has(m.c) || !low.includes(lowerTerms[i])) return;
+    if (m.local && !m.c.entries.some(e => e.mod.code === modCode)) return;
+    if (m.re.test(sent)) found.add(m.c);
+  });
+  return [...found];
+}
+const reOfConcept = new Map();
+for (const m of matchers) { if (!reOfConcept.has(m.c)) reOfConcept.set(m.c, []); reOfConcept.get(m.c).push(m.re); }
+const pairInfo = new Map(); // concept -> Map(concept -> { n, best: {text, src, label, score} })
+function notePair(a, b, text, src, label, weight) {
+  if (!pairInfo.has(a)) pairInfo.set(a, new Map());
+  const m = pairInfo.get(a);
+  const cur = m.get(b) || { n: 0, cands: [] };
+  cur.n += weight;
+  // a sentence from a topic usually explains the link better than a glossary line
+  const score = (weight === 1 ? 2 : 1) - Math.abs(text.length - 120) / 60;
+  if (!cur.cands.some(x => x.text === text)) cur.cands.push({ text, src, label, score });
+  m.set(b, cur);
+}
+for (const mod of MODULES) for (const t of mod.topics) {
+  const label = `${mod.code} T${t.idx}`;
+  for (const str of stringsOf(t.raw.sections || [])) for (const sent of sentencesOf(str)) {
+    if (!cleanSentence(sent)) continue;
+    const cs = conceptsInSentence(sent, mod.code);
+    if (cs.length < 2 || cs.length > 6) continue;   // sentences naming many terms are lists, not explanations
+    for (const x of cs) for (const y of cs) if (x !== y) notePair(x, y, sent, t.note, label, 1);
+  }
+}
+for (const c of concepts.values()) for (const e of c.entries) {   // a definition that names another concept is a strong link
+  const sents = sentencesOf(e.def);
+  for (const d of conceptsInSentence(plainText(e.def), e.mod.code)) if (d !== c) {
+    // quote the shortest stretch of the definition that names the linked concept
+    const re = (reOfConcept.get(d) || []);
+    const whole = plainText(e.def);
+    const pick = cleanDef(whole) ? whole : sents.find(x => re.some(r => r.test(x)) && cleanDef(x));
+    const text = pick && re.some(r => r.test(pick)) ? `${c.name}: ${pick}` : null;
+    if (text) { notePair(c, d, text, e.topicNote, `${e.mod.code} glossary`, 3); notePair(d, c, text, e.topicNote, `${e.mod.code} glossary`, 3); }
+  }
+}
+const linkSafe = x => x.replace(/[\[\]|]/g, '');
+
 // ---------- concept notes ----------
+// One clear answer first (a plain definition), then how it connects, with the detail folded away.
 for (const c of concepts.values()) {
   stats.concepts++;
   const mods = [...new Set(c.entries.map(e => e.mod.code))];
   const tags = ['type/concept', ...[...new Set(c.entries.map(e => `module/${e.mod.slug}`))]];
   if (mods.length > 1) tags.push('cross-module');
-  const defs = c.entries.map(e => `**${e.mod.code} · ${e.topicLabel}**\n${e.def}\n\nFrom: [[${e.topicNote}]]`).join('\n\n');
-  const appears = [...topicConcepts.entries()].filter(([, s]) => s.has(c)).map(([n]) => `- [[${n}]]`);
-  write(`Concepts/${c.name}.md`, frontmatter({ aliases: [...c.aliases].filter(a => a.length > 1), modules: mods, tags }) +
-    `# ${c.name}\n\n${defs}\n\n${appears.length ? '## Mentioned in\n\n' + appears.join('\n') + '\n' : ''}\n## My notes\n\n`);
+  // the clearest definition: a plain sentence of moderate length, not shorthand with arrows and fragments
+  const clarity = d => -((d.match(/[↑↓→←≈;]/g) || []).length * 3) - Math.max(0, (d.match(/,/g) || []).length - 2)
+    - Math.abs(d.length - 130) / 50 + (/\b(because|when|where|which|so that|is|are|means)\b/i.test(d) ? 2 : 0);
+  const main = [...c.entries].sort((x, y) => clarity(y.def) - clarity(x.def))[0];
+  const mainDef = autolink(main.def, matchers, c.name, main.mod.code).text;
+  const aliases = [...c.aliases].filter(a => a.length > 1);
+  const shownAliases = aliases.filter((a, i) => a.toLowerCase() !== c.name.toLowerCase() && aliases.findIndex(b => b.toLowerCase() === a.toLowerCase()) === i);
+  // strongest links first; each gets its own sentence, never one already used on this note
+  const usedText = new Set();
+  const rel = [];
+  for (const [d, v] of [...(pairInfo.get(c) || new Map()).entries()].sort((x, y) => y[1].n - x[1].n || x[0].name.localeCompare(y[0].name))) {
+    if (rel.length >= 6 || d.name === c.name) continue;
+    const best = v.cands.filter(x => !usedText.has(x.text)).sort((x, y) => y.score - x.score)[0];
+    if (!best) continue;
+    usedText.add(best.text);
+    rel.push([d, { best }]);
+  }
+  stats.conceptLinks = (stats.conceptLinks || 0) + rel.length;
+  const connects = rel.length
+    ? '## How it connects\n\n' + rel.map(([d, v]) => `- **[[${d.name}]]**: ${linkSafe(v.best.text)} *([[${v.best.src}|${v.best.label}]])*`).join('\n') + '\n\n'
+    : '';
+  const others = c.entries.filter(e => e !== main);
+  const perModule = others.length
+    ? `> [!note]- Also defined in ${others.map(e => e.mod.code).filter((x, i, a) => a.indexOf(x) === i).join(', ')}\n` +
+      others.map(e => `> **${e.mod.code} · ${e.topicLabel}**: ${e.def}\n> From: [[${e.topicNote}]]`).join('\n>\n') + '\n\n'
+    : '';
+  const appears = [...topicConcepts.entries()].filter(([, set]) => set.has(c)).map(([n]) => n);
+  const where = appears.length ? `> [!abstract]- Comes up in ${appears.length} note${appears.length === 1 ? '' : 's'}\n` + appears.map(n => `> - [[${n}]]`).join('\n') + '\n\n' : '';
+  write(`Concepts/${c.name}.md`, frontmatter({ aliases, modules: mods, tags }) +
+    `# ${c.name}\n\n${mainDef}\n\n*${main.mod.code} · [[${main.topicNote}|${main.topicLabel}]]${shownAliases.length ? ' · also called ' + shownAliases.join(', ') : ''}*\n\n` +
+    connects + perModule + where + `## My notes\n\n`);
 }
 
 // canvases are written exactly as Obsidian saves them (tabs, one node per line), so opening one is not a change
@@ -453,7 +540,7 @@ write('Home.md', frontmatter({ tags: ['type/home'] }) +
   `# MatSciEng Brain\n\nMy Materials Science and Engineering notes, built from the [MatSciEng site](${SITE}).\n\n` +
   `Big picture: [[MatSciEng Map.canvas|MatSciEng Map (Canvas)]]\n\n## Year 1\n\n${byYear(1)}\n\n## Year 2\n\n${byYear(2)}\n\n` +
   `## Concepts shared across modules\n\nThese concepts connect the modules together.\n\n> [!abstract]- Show all ${cross.length} shared concepts\n${cross.map(c => `> - [[${c.name}]] (${[...new Set(c.entries.map(e => e.mod.code))].join(', ')})`).join('\n')}\n\n` +
-  `## How this vault works\n\n- **Modules** hold one note per topic, plus a map, formula sheet and exam-trap self-test for each module.\n- **Concepts** has one note per glossary term, linked from every topic that mentions it. Add your own notes under "My notes".\n- **Attachments** holds diagrams.\n- Open the graph (Cmd+G) to see it all connected. Colours are by module; grey dots are concepts.\n`);
+  `## How to use it\n\n- **Look something up:** press Cmd+O and type a concept, such as Work hardening. Every concept note starts with what it is, then how it connects to other concepts, with the sentence from your notes that explains each link.\n- **Ask about it:** with a note open, press Cmd+P and run **Explain this concept** (Copilot). Or open the Copilot chat and ask in your own words.\n- **See the links:** right-click any note and choose **Show in focus graph**. Click a connection to follow it, Esc to step back.\n- **Your own thoughts** go under \"My notes\" at the bottom of a concept note. Everything else is rebuilt from the study site every morning.\n``);
 
 // ---------- canvas overview ----------
 // One clean column per module, one small card per topic. No lines across the page:
